@@ -1,2 +1,51 @@
-logged_at,kind,set_symbols,set_start,set_end,set_size,set_step,set_leverage,set_overlap,set_ema_set,set_slope_min,set_stop_loss,set_trail_step,set_take_profit,set_trail_gap,set_max_bars,set_include_holdout,res_trades,res_win rate,res_profit factor,res_total P&L $,res_avg $ / trade,res_max drawdown $,res_entry precision,res_entry lift (precision / base)
-2026-11-24 13:01:40,backtest,BNBUSDT+BTCUSDT+ETHUSDT+SOLUSDT+XRPUSDT,,2026-05-20 00:00:00,30,1,5,True,13_48_200,0.01,5,5,25,,288,False,438917,0.464609481974952,0.8594803881253317,-229511.25052262555,-0.5229035342049306,-242357.11867201695,0.464609481974952,1.0403248383575414
+logged_at,kind,set_symbols,set_start,set_end,set_size,set_step,set_leverage,set_overlap,set_ema_set,set_slope_min,set_stop_loss,set_trail_step,set_take_profit,set_trail_gap,set_max_bars,set_include_holdout,res_trades,res_win rate,res_profit factor,res_total P&L $,res_avg $ / trade,res_max drawdown $,res_entry precision,res_entry lift (precision / base),res_entries,res_mfe_median_atr,res_reach5_pct,res_end_mean_atr,set_model,set_settings,set_n_features,res_auc_oof,res_auc_last_fold,res_win_taken,res_roe_taken,res_base_win_oof,res_base_roe_oof
+2026-11-24 13:01:40,backtest,BNBUSDT+BTCUSDT+ETHUSDT+SOLUSDT+XRPUSDT,,2026-05-20 00:00:00,30.0,1.0,5.0,True,13_48_200,0.01,5.0,5.0,25.0,,288.0,False,438917.0,0.464609481974952,0.8594803881253317,-229511.25052262555,-0.5229035342049306,-242357.11867201695,0.464609481974952,1.0403248383575414,,,,,,,,,,,,,
+2026-12-06 21:29:29,momentum_move,BTCUSDT,,,,,,,13_48_200,0.02,,,,,,False,,,,,,,,,84197.0,1.4415694517129904,0.18210862619808307,0.32419677543679287,,,,,,,,,
+2026-12-06 22:10:25,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,logistic,"Pipeline(steps=[('simpleimputer', SimpleImputer(strategy='median')),
+                ('quantiletransformer',
+                 QuantileTransformer(n_quantiles=200,
+                                     output_distribution='normal',
+                                     random_state=0, subsample=200000)),
+                ('logisticregression',
+                 LogisticRegression(C=0.1, max_iter=1000))])",57.0,0.5108853895461891,0.4866819118979101,0.47071286141575275,-0.0012640239040681508,0.4611021572030746,-0.005153603222499125
+2026-12-06 22:12:03,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,random_forest,"RandomForestClassifier(max_features=0.3, max_samples=0.3, min_samples_leaf=2000,
+                       n_estimators=200, n_jobs=-1, random_state=0)",57,0.5252692475663896,0.49304812511522006,0.4957553812110239,1.2435666975197484e-05,0.4611021572030746,-0.005153603222499125
+2026-12-06 22:12:10,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,logistic,"Pipeline(steps=[('simpleimputer', SimpleImputer(strategy='median')),
+                ('quantiletransformer',
+                 QuantileTransformer(n_quantiles=200,
+                                     output_distribution='normal',
+                                     random_state=0, subsample=200000)),
+                ('logisticregression',
+                 LogisticRegression(C=0.1, max_iter=1000))])",57,0.5108853895461891,0.4866819118979101,0.47071286141575275,-0.0012640239040681508,0.4611021572030746,-0.005153603222499125
+2026-12-06 22:13:47,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,random_forest,"RandomForestClassifier(max_features=0.3, max_samples=0.3, min_samples_leaf=2000,
+                       n_estimators=200, n_jobs=-1, random_state=0)",57,0.5252692475663896,0.49304812511522006,0.4957553812110239,1.2435666975197484e-05,0.4611021572030746,-0.005153603222499125
+2026-12-06 22:14:14,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,lightgbm,"LGBMClassifier(colsample_bytree=0.6, importance_type='gain', learning_rate=0.03,
+               min_child_samples=3000, n_estimators=300, num_leaves=15,
+               random_state=0, reg_lambda=10, subsample=0.5, subsample_freq=1,
+               verbose=-1)",57,0.5240207883673558,0.49561853461671723,0.48892341842397335,-0.0007045485172399638,0.4611021572030746,-0.005153603222499125
+2026-12-06 22:15:17,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,lightgbm,"LGBMClassifier(colsample_bytree=0.6, importance_type='gain', learning_rate=0.03,
+               min_child_samples=3000, n_estimators=300, num_leaves=15,
+               random_state=0, reg_lambda=10, subsample=0.5, subsample_freq=1,
+               verbose=-1)",57,0.5240207883673558,0.49561853461671723,0.48892341842397335,-0.0007045485172399638,0.4611021572030746,-0.005153603222499125
+2026-12-06 22:15:35,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,xgboost,"XGBClassifier(base_score=None, booster=None, callbacks=None,
+              colsample_bylevel=None, colsample_bynode=None,
+              colsample_bytree=0.6, device=None, early_stopping_rounds=None,
+              enable_categorical=True, eval_metric=None, feature_types=None,
+              feature_weights=None, gamma=None, grow_policy=None,
+              importance_type=None, interaction_constraints=None,
+              learning_rate=0.03, max_bin=None, max_cat_threshold=None,
+              max_cat_to_onehot=None, max_delta_step=None, max_depth=4,
+              max_leaves=None, min_child_weight=500, missing=nan,
+              monotone_constraints=None, multi_strategy=None, n_estimators=300,
+              n_jobs=None, num_parallel_tree=None, ...)",57,0.5239100871111307,0.49219305914089373,0.48645376748069297,-0.001150148568988519,0.4611021572030746,-0.005153603222499125
+2026-12-06 22:16:04,model,,,,,,,,,,,,,,,,,,,,,,,,,,,,xgboost,"XGBClassifier(base_score=None, booster=None, callbacks=None,
+              colsample_bylevel=None, colsample_bynode=None,
+              colsample_bytree=0.6, device=None, early_stopping_rounds=None,
+              enable_categorical=True, eval_metric=None, feature_types=None,
+              feature_weights=None, gamma=None, grow_policy=None,
+              importance_type=None, interaction_constraints=None,
+              learning_rate=0.03, max_bin=None, max_cat_threshold=None,
+              max_cat_to_onehot=None, max_delta_step=None, max_depth=4,
+              max_leaves=None, min_child_weight=500, missing=nan,
+              monotone_constraints=None, multi_strategy=None, n_estimators=300,
+              n_jobs=None, num_parallel_tree=None, ...)",57,0.5239100871111307,0.49219305914089373,0.48645376748069297,-0.001150148568988519,0.4611021572030746,-0.005153603222499125
