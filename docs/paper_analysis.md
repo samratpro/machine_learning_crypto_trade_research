@@ -7,11 +7,12 @@ This file maps published research to each part of the current strategy and the p
 - **Universe and data:** 5 Binance spot pairs (BTC, ETH, SOL, BNB, XRP / USDT), 3 years, 5m bars with 15m / 1h / 4h / 1d context.
 - **Trend filter / entry:** a 15m EMA-ribbon momentum filter, either 9/21/200 or 13/48/200 (never mixed). Momentum = EMA order + middle EMA not flat (< 0.25 ATR over 8 bars) + fast EMA slope ≥ `SLOPE_MIN` ATR per 15m candle in the trend direction. **Entry = momentum only** (long / short / none) on each closed 5m candle; everything else is an ML feature.
 - **Zone features:** multi-timeframe rolling high/low support/resistance bands (± 0.25 ATR) on 15m / 1h / 4h / 1d, used side-relative (zone ahead / behind the trade) with touch count and age.
-- **Candle, order flow, regime:** candle shape, kline taker-buy ratio (continuous + z-score), volume z-score, volatility regime, time of day, BTC lead.
+- **Candle, order flow, regime:** candle shape, kline taker-buy ratio (continuous + z-score), volume z-score, volatility regime, BTC lead. Time of day was tried and dropped as noise.
 - **Exits:** all in ATR (atr_5m at the signal candle): stop 5 × ATR, trail 5 × ATR, take profit 25 × ATR, time limit 24 h; leverage 5 only scales ROE; 0.055% taker fee per side.
 - **HTF merge:** each 5m row sees every 15m / 1h / 4h / 1d candle closed by the 5m close (tested by `check_merge.py`).
-- **Current result (dev period, before the holdout):** momentum entries (13/48/200, `SLOPE_MIN 0.05`) win **46.6%** against a break-even of **49.5%** under these exits. The older "46.6% vs 44.9%" and "56%" figures came from earlier settings (% exits, old entry filters) and are no longer valid.
-- **Next step:** train an ML model on top of these rules.
+- **Rule result (dev period, before the holdout):** momentum entries (13/48/200, `SLOPE_MIN 0.05`, 366k entries) win **46.6%** against a break-even of about **50.3%** under these exits. The older "46.6% vs 44.9%" and "56%" figures came from earlier settings (% exits, old entry filters) and are no longer valid.
+- **ML result (2026-12-08):** meta-labeling done (logistic, random forest, LightGBM, XGBoost). Best AUC **0.52**, best picks win **49.6%** (ROE ≈ 0), last fold (2026) AUC < 0.5 for every model. Details: [model_analysis.md](model_analysis.md), [status.md](status.md). What the papers predicted vs what we found: §10.
+- **1h result (2026-12-08):** the same rule on 1h candles has an edge (confirmed on unseen 2017–2023 data), and the model lifts it: LightGBM AUC 0.545, picks +6.4 % ROE vs +1.5 % for all entries. See [status.md](status.md).
 
 Each section below lists a paper, what it found, and **what it means for this repo**. Verification level: ✅ = bibliographic data and abstract checked online; ◐ = preprint / not peer-reviewed; findings are taken from abstracts and summaries, not full-text reading.
 
@@ -125,7 +126,7 @@ Each section below lists a paper, what it found, and **what it means for this re
 ### 6.2 Joubert (2022); Meyer, Barziy & Joubert (2023) ✅
 *"Meta-Labeling: Theory and Framework", Journal of Financial Data Science 4(3), 31–44; "Meta-Labeling: Calibration and Position Sizing", JFDS 5(2), 23–40.*
 - Formalises meta-labeling. Calibrated probabilities should drive **position size**, not just a take/skip decision.
-- **Relevance:** after training, calibrate (isotonic/Platt) and size each trade by its probability. With a fixed 10× leverage you currently throw that information away.
+- **Relevance:** after training, calibrate (isotonic/Platt) and size each trade by its probability. With a fixed 5× leverage you currently throw that information away.
 
 ### 6.3 Bailey, Borwein, López de Prado & Zhu (2017); Bailey & López de Prado (2014) ✅
 *"The Probability of Backtest Overfitting", Journal of Computational Finance; "The Deflated Sharpe Ratio", Journal of Portfolio Management.*
@@ -149,7 +150,7 @@ Each section below lists a paper, what it found, and **what it means for this re
 - **Islas Anguiano & García-Medina (2025), arXiv:2511.00665** ◐: LightGBM vs LSTM vs TA on BTC. High trading frequency eroded LightGBM's returns after costs.
 - **Relevance:**
   - Your close-time HTF merge is exactly the fix that paper needed, and `check_merge.py` tests it against the raw candles.
-  - Expect a realistic AUC of 0.55–0.60. With TP/SL asymmetry and 1.1% round-trip ROE cost at 10×, check the precision you need *before* training (break-even ≈ 49.4% today).
+  - Expect a realistic AUC of 0.55–0.60. With TP/SL asymmetry and 0.55% round-trip ROE cost at 5×, check the precision you need *before* training (break-even ≈ 50.3% today).
 
 ---
 
@@ -163,7 +164,7 @@ Each section below lists a paper, what it found, and **what it means for this re
 ### 7.2 Han, Zhou & Zhu (2016) ✅
 *"Taming Momentum Crashes: A Simple Stop-Loss Strategy" (SSRN / working paper).*
 - A 10% stop cut worst monthly momentum losses from −49.8% to about −11%. Results are **gross of costs**, and stop-heavy trading raises turnover.
-- **Relevance:** this supports your stop design, but your fixed −2% price stop is the same for BTC and SOL or XRP, whose volatility differs a lot. The literature (and López de Prado) points to **volatility-scaled barriers** (k × ATR).
+- **Relevance:** this supports your stop design. The old fixed −2% price stop was the same for BTC and SOL or XRP, whose volatility differs a lot, so it was replaced by **volatility-scaled barriers** (5 × ATR), as the literature (and López de Prado) suggests.
 
 ---
 
@@ -187,6 +188,29 @@ Each section below lists a paper, what it found, and **what it means for this re
 | 7 | Correct for trials: **SPA test, PBO, Deflated Sharpe** | Hansen 2005; Bailey et al. |
 | 8 | Calibrate probabilities and use them for **position sizing** | Meyer, Barziy & Joubert 2023 |
 | 9 | Keep the close-time HTF merge and **test it** (`check_merge.py`) | arXiv:2602.10785 |
+
+---
+
+## 10. What we did vs the papers (checked 2026-12-08)
+
+| Paper idea | Done? | What we found |
+|---|---|---|
+| Meta-labeling, triple-barrier label, purged walk-forward (López de Prado) | yes | Set up exactly this way. Lift too small to trade: AUC 0.52, picks 49.6% vs break-even 50.3% |
+| GBDT first (Gu, Kelly & Xiu) | yes | All 4 models land at AUC 0.51–0.525, so the limit is the data, not the model |
+| Zone touch count / age (Chung & Bellotti) | yes | In the model; 4h zone age is a top feature but flips direction in 2026 |
+| Round-number distance (Osler) | yes | No signal (AUC 0.50 alone) |
+| Volatility / volume regime (Shen et al.) | yes | The model's strongest skill is picking good weeks (regime), not good trades. That skill broke in 2026 |
+| Time of day (Shen et al.) | yes | Noise; dropped |
+| Continuous taker flow (arXiv:2608.21888, 2602.00776) | yes | Weak and contrarian, as the papers found: strong flow in the trade direction → fewer wins (AUC 0.493–0.495), only at the extremes (concave) |
+| Per-year / per-coin reports (Fischer & Krauss) | yes | 2024–25 AUC 0.53–0.54, 2026 0.49; coins disagree (ETH, XRP win; BNB, SOL lose) |
+| Volatility-scaled stops (Kaminski & Lo, Han et al.) | yes | Stop / trail / TP in ATR |
+| Calibration → position size (Meyer et al.) | no | Not worth it while the ranking is this weak |
+| SPA / PBO / Deflated Sharpe (Hansen, Bailey et al.) | no | Trial log ready (`results/trials.csv`); run before any claim |
+
+**What the papers did that we have not tried:**
+- **Longer horizon.** Most positive TA results in crypto are on daily data (Hudson & Urquhart), and predictability rises with horizon (Jaquart et al.). At 5m the fee is a large share of the move. → tried 2026-12-08: 1h momentum passes, 4h is unstable ([status.md](status.md))
+- **Richer data.** Intraday studies that beat ~0.55 AUC use order-book or derivatives data (Akyildirim et al.; Cont et al.). Kline data alone gives ~0.52–0.54. → still open: perp funding, open interest, liquidations ([pending.md](pending.md), next step 8)
+- **Our result agrees with the honest papers:** small intraday ML edges mostly vanish after costs (Fischer & Krauss; arXiv:2602.10785; Islas Anguiano & García-Medina)
 
 ---
 

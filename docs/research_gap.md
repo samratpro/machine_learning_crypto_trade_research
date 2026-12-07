@@ -13,7 +13,7 @@ Companion to [paper_analysis.md](paper_analysis.md). Part A lists gaps in the **
 
 ### A2. Studies predict direction, not the outcome of a specific exit policy
 - Most crypto ML papers (Jaquart et al. 2021; Akyildirim et al. 2023; arXiv:2602.10785) predict **next-bar or next-horizon direction**, then bolt on a simple trading rule.
-- **Gap:** few papers label each candle by the realised outcome of a **path-dependent leveraged exit**: stop, trailing stop and take-profit at 10×. Fewer still study how ML precision changes **across exit policies**, which your `sliding.py` grid already makes possible.
+- **Gap:** few papers label each candle by the realised outcome of a **path-dependent leveraged exit**: stop, trailing stop and take-profit at 5×. Fewer still study how ML precision changes **across exit policies**, which your `sliding.py` grid already makes possible.
 
 ### A3. Meta-labeling has little empirical crypto evidence
 - Meta-labeling is well formalised (López de Prado 2018; Joubert 2022; Meyer et al. 2023), but published evidence is mostly synthetic or equities.
@@ -46,7 +46,7 @@ Companion to [paper_analysis.md](paper_analysis.md). Part A lists gaps in the **
 | B2 | **Overlapping trades** (`overlap=True`): about 414k trades that share most of their price path | Effective sample size is far smaller than it looks. Standard errors are overstated, and K-fold CV leaks across folds. | Purged and embargoed walk-forward CV (embargo ≥ max `bars_held`), sample-uniqueness weights, block bootstrap for confidence intervals |
 | B3 | **No time barrier** in the label (a trade may run until end of data) | Labels mix 10-minute and multi-day trades, and the label horizon is unbounded, which makes purging hard | Add a max holding period (vertical barrier) to `_run_trade` |
 | B4 | **Fixed % barriers** (−2% / +5% price) for all coins | BTC and SOL or XRP have very different volatility, so the same stop is tight for one coin and loose for another | ATR-scaled or realised-volatility-scaled barriers. Compare both. |
-| B5 | **Data/venue mismatch:** Binance **spot** klines, but the plan is to trade 10× perps and `config.py` targets **Bybit** | Spot ≠ perp price. Perps add **funding**, liquidation and slippage. | Use Binance or Bybit **perp** klines, add funding-rate cost, add a slippage term, and check liquidation distance at 10× |
+| B5 | **Data/venue mismatch:** Binance **spot** klines, but the plan is to trade 5× perps and `config.py` targets **Bybit** | Spot ≠ perp price. Perps add **funding**, liquidation and slippage. | Use Binance or Bybit **perp** klines, add funding-rate cost, add a slippage term, and check liquidation distance at 5× |
 | B6 | **Hard thresholds** (`TAKER_BUY_RATIO 0.52`, top 35% close, `NEAR_ATR 0.5`) | Hand-tuned cut-offs are both snooping and information loss | Feed the continuous values to the model and let the trees find the split points |
 | B7 | **Missing features** the literature says matter | Shen et al.: vol/volume regime. Osler: round numbers. Chung & Bellotti: zone touches and age. | Add hour-of-day / session, realised-vol regime, volume z-score, distance to round number, zone touch count, zone age, BTC return as a lead feature for alt coins |
 | B8 | **Parameter search not tracked** | Reality Check, SPA and PBO all need the full set of trials | Record every configuration tried (EMA set, flat/slope settings, trail gap, ...) and report SPA p-values and PBO |
@@ -54,23 +54,27 @@ Companion to [paper_analysis.md](paper_analysis.md). Part A lists gaps in the **
 | B10 | **Cross-coin dependence:** 5 coins that move together are pooled as independent | Overstates evidence | Cluster or block resampling by timestamp. Also report a BTC-only result. |
 | B11 | **Look-ahead risk in HTF merge** (the bug that cost the 2602.10785 authors 0.20 AUC) | Silent inflation of results | Add a test that the 5m row never sees an unfinished 15m/1h/4h/1d bar. The same applies to the 1d zone (`shift(1)` on daily). |
 | B12 | **Fixed leverage, no sizing** | Discards model confidence | Calibrated probability → fractional sizing (Meyer et al. 2023). Compare with fixed size. |
+| B13 | **Not enough weeks** (found 2026-12-07): 91 out-of-fold weeks give a ±1.3 pp CI on picks ROE | No feature change (0.1–0.3 pp) can be told apart from noise | More history: back to 2017–18 (done for 1h on 2026-12-08: `raw_data_old/`) |
+| B14 | **Features vary by week, not by trade** (found 2026-12-07): AUC 0.503 within the same coin + week | The model only learns a slow regime filter, and that broke in 2026 | Information that differs between trades at the same time: perp funding / open interest, or a longer horizon (1h entry, 2026-12-08) |
 
-### Status of Part B (2026-11-24)
+### Status of Part B (updated 2026-12-08)
 
 | # | Status | Where |
 |---|---|---|
-| B1 | Reset: old figures invalid. Dev win rate 46.6% vs break-even 49.5% under the ATR exits; every run is now logged | `results/trials.csv`, `trial_log.py` |
-| B2 | Done: uniqueness weights (≈ 440k rows ≈ 15k effective trades), purged + embargoed walk-forward folds | `features.walk_forward`, `weight` column |
+| B1 | Reset: old figures invalid. Dev win rate 46.6% vs break-even ≈ 50.3% under the ATR exits; every run is logged. Analysis notebooks now use the same settings as training (`SLOPE_MIN` 0.05, 366k entries) | `results/trials.csv`, `trial_log.py` |
+| B2 | Done: uniqueness weights (≈ 366k rows ≈ 12.7k effective trades), purged + embargoed walk-forward folds. Weights follow the label, so metrics are unweighted | `features.walk_forward`, `weight` column |
 | B3 | Done: 24 h time barrier (`MAX_BARS = 288`) | `stop_loss.py` |
 | B4 | Done: stop / trail / TP in ATR | `stop_loss.py` |
 | B5 | Open: data is Binance spot; Bybit only for paper trading later. State it as a limitation; funding not modelled | paper text |
 | B6 | Done: model gets continuous values; 0/1 flags excluded | `features.py` |
-| B7 | Done: time of day, volatility regime, volume z-score, round numbers, zone touches / age, BTC lead, momentum age | `features.py` |
-| B8 | Done from now on: every backtest / momentum test appends to the trial log | `trial_log.py` |
-| B9 | Ready: folds and holdout are time-ordered; report per year × coin in the training step | `features.py` |
+| B7 | Done: volatility regime, volume z-score, round numbers, zone touches / age, BTC lead, momentum / trend age. Time of day dropped as noise; round numbers no signal | `features.py` |
+| B8 | Done: every backtest / model run appends to the trial log (63 rows on 2026-12-08) | `trial_log.py` |
+| B9 | Done: per year × coin for every run (2024–25 AUC 0.53–0.54, 2026 0.49) | `train/results/*/by_coin_year.csv` |
 | B10 | Open: block / timestamp bootstrap for confidence intervals, BTC-only result | training step |
 | B11 | Done: merge by close time + test against raw candles; feature look-ahead test | `check_merge.py`, `features.check_no_lookahead` |
-| B12 | Open: calibrated probability → position size | training step |
+| B12 | Open: calibrated probability → position size (not worth it while AUC ≈ 0.52) | training step |
+| B13 | Done for 1h: 2017 → 2026 (328 + 129 weeks) | `raw_data_old/`, `features_1h.py` |
+| B14 | 1h entry done (model lift +4.9 pp, CI [+1.6, +8.0]); perp data still open | [status.md](status.md), [pending.md](pending.md) |
 
 ---
 
@@ -91,6 +95,13 @@ Companion to [paper_analysis.md](paper_analysis.md). Part A lists gaps in the **
 - H2: meta-labeling raises lift and turns PF > 1 net of fees and funding.
 - H3: taker-flow effect is non-monotone (Explainable-Patterns-style concavity).
 - H4: trailing stops add value only in the momentum-filtered subset.
+
+**Evidence so far (dev only, 2026-12-08):**
+- H1: lift 1.04 (46.6% vs 44.7% random candle). Small, as expected; SPA not run yet.
+- H2: **not supported so far.** Best meta-model AUC 0.52, PF of picks 0.997, last fold (2026) AUC < 0.5. Tried: 4 models, simpler models, 4 dataset versions, relative features, closed-trade features, 3 feature-selection methods.
+- H3: supported in part: taker flow is contrarian and concave (only extreme flow hurts).
+- H4: not tested yet.
+- If H2 stays negative after more history and perp data, a trial-corrected **negative result** is still a contribution (A3, A7): it shows that kline-only meta-labeling at 5m does not survive costs.
 
 **Evaluation protocol:**
 1. Purged, embargoed walk-forward CV.

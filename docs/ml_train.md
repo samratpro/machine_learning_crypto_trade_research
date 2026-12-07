@@ -18,8 +18,9 @@ All known at the signal candle's close (checked by `features.check_no_lookahead(
 
 | group | features |
 |---|---|
-| trend (15m) | `mid_slope`, `fast_slope`, `spread_fast_mid`, `spread_mid_200`, `dist_fast`, `dist_mid`, `dist_200`, `other_set_momentum`, `touch_mid`, `momentum_age` |
+| trend (15m) | `mid_slope`, `fast_slope`, `fast_slope_5` (v3), `trend_age` (v2), `spread_fast_mid`, `spread_mid_200`, `dist_fast`, `dist_mid`, `dist_200`, `other_set_momentum`, `touch_mid`, `momentum_age` |
 | candle (5m) | `close_pos`, `body`, `range_atr`, `wick_with`, `wick_against` |
+| last 5 / 12 candles (v3) | `with_5` (how many of the last 5 closed with the trade), `streak` (candles in a row with the trade), `hh_5` (higher highs / lower lows), `body_5`, `range_5`, `swing_behind` (room to the last-hour low / high), `pullback` (back from the last-hour high / low) |
 | returns | `ret_1`, `ret_3`, `ret_12`, `ret_48`, `ret_288` (in 5m ATR) |
 | order flow / volume | `taker_5m`, `taker_15m`, `taker_1h`, `taker_z`, `vol_z`, `trades_z` |
 | volatility regime | `atr_pct`, `atr_1h_over_5m`, `atr_z_week` |
@@ -42,6 +43,7 @@ Not used as features: the old 0/1 flags (`near_zone_*`, `confluence`, `zone_long
 
 ## 6. Report (per fold, per coin, per year, then once on the holdout)
 - Precision, **base rate**, lift, break-even win rate, ROC-AUC, net profit factor, Sharpe, max drawdown
+- Precision / recall / f1 / accuracy of the picks (`train_utils.scores`: `take` = prediction, `label` = truth, all entries of the block). Precision = `win_taken`. Recall / accuracy count entries only, so they differ from the analysis notebook, which counts every candle
 - Baselines on the same trades: take every momentum entry; random take/skip at the same rate; random-side entries; buy & hold
 - Trial correction: SPA / Reality Check and PBO over `results/trials.csv`, Deflated Sharpe of the final model
 - Cost sensitivity: fee 0.02–0.1% per side; note spot data vs perp trading (funding not included)
@@ -53,4 +55,13 @@ python data_merge.py         # data/*_master.parquet
 python check_merge.py        # merge / look-ahead test
 python -c "import features as F; F.check_no_lookahead(); F.build_dataset().to_parquet('data/ml_13_48_200.parquet')"
 ```
+
+Datasets (`train/model_train.ipynb` → `DATASET`). `features.py` changed on 2026-12-07, so rebuilding any file today gives the v3 columns. The v1 file is the one from 2026-11-24, built from commit `232c3dc`.
+
+| file | features | label | build |
+|---|---|---|---|
+| `ml_13_48_200.parquet` | v1: 67 columns | trail gap = step (5 ATR) | `F.build_dataset()` at commit `232c3dc` |
+| `ml_13_48_200_v2.parquet` | v2: + `trend_age`, round distances on the ...000 / ...500 grid clipped at 3 ATR | trail gap = step (5 ATR) | `F.build_dataset().to_parquet('data/ml_13_48_200_v2.parquet', index=False)` |
+| `ml_13_48_200_v3.parquet` | v3: v2 + last 5 / 12 candle group + `fast_slope_5` | trail gap = step (5 ATR) | `F.build_dataset().to_parquet('data/ml_13_48_200_v3.parquet', index=False)` |
+| `ml_13_48_200_v2_gap4.parquet` | v2 | trail gap 4 ATR: the first trail level is 1 ATR above entry, which covers the fee | `F.build_dataset(trail_gap=4.0).to_parquet('data/ml_13_48_200_v2_gap4.parquet', index=False)` |
 Versions: `requirements.txt`.

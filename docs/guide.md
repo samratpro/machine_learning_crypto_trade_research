@@ -24,10 +24,10 @@ Each tweak to `FLAT_ATR`, slope, `TRAIL_GAP`, the EMA set or the thresholds, che
 
 ## 3. Don't judge precision without the base rate
 
-46.6% precision only means something next to the 44.9% that a random candle wins.
+46.6% precision only means something next to the 44.7% that a random candle wins.
 
 - ❌ Report "56% precision" alone.
-- ✅ Always show together: **precision, base rate, lift, break-even win rate** (49.4% now), on the same data and settings.
+- ✅ Always show together: **precision, base rate, lift, break-even win rate** (≈ 50.3% now), on the same data and settings.
 
 ## 4. Don't leak future information
 
@@ -37,8 +37,8 @@ Each tweak to `FLAT_ATR`, slope, `TRAIL_GAP`, the EMA set or the thresholds, che
 
 ## 5. Don't use unrealistic costs or the wrong venue
 
-- ❌ Backtest on Binance **spot** prices and then trade 10× **perps** on Bybit.
-- ✅ Use perp klines, and add **funding**, **slippage** and a check on **liquidation distance** at 10×.
+- ❌ Backtest on Binance **spot** prices and then trade 5× **perps** on Bybit.
+- ✅ Use perp klines, and add **funding**, **slippage** and a check on **liquidation distance** at 5×.
 - ❌ Assume taker fills at the exact next open. Add a slippage term and test cost sensitivity (0.02–0.1% per side).
 
 ## 6. Don't bake hard thresholds into features
@@ -64,7 +64,7 @@ A −2% price stop means something different for BTC than for SOL or XRP.
 - ❌ Jump to LSTMs or complex models first.
 - ✅ Start with **LightGBM / XGBoost as a meta-labeling model**: train only on candles where the EMA rule fires, and predict P(win).
 - ✅ If it can't beat the base rate on the out-of-sample data, a more complex model won't either.
-- ✅ Calibrate probabilities, then use them for position sizing instead of a fixed 10×.
+- ✅ Calibrate probabilities, then use them for position sizing instead of a fixed 5×.
 
 ## 10. Don't keep secrets or live orders in code
 

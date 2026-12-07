@@ -33,6 +33,7 @@ RET_BARS = (1, 3, 12, 48, 288)          # past returns, 5m candles
 Z_BARS = 288                            # 1 day of 5m candles for flow / volume z-scores
 VOL_Z_BARS = 2016                       # 1 week for the volatility regime
 NEAR_ATR = 2.0                          # zones counted "near" within this many 5m ATR (count features only)
+ROUND_MAX_ATR = 3.0                     # round-number distances are clipped here (the grid jumps x10, see side_free)
 
 
 def _z(x: pd.Series, n: int) -> pd.Series:
@@ -49,6 +50,11 @@ def _run_age(sig: np.ndarray) -> np.ndarray:
     return pd.Series(1, index=np.arange(len(sig))).groupby(rid).cumsum().to_numpy()
 
 
+def _streak(flag: np.ndarray) -> np.ndarray:
+    """Candles in a row with flag = 1, up to and including this one (0 if this candle has flag 0)."""
+    return np.where(flag == 1, _run_age(flag), 0)
+
+
 def side_free(df: pd.DataFrame, ema_set: str, slope_min: float) -> pd.DataFrame:
     """Per-candle values that do not depend on the side yet (signed ones are flipped in side_features)."""
     f, m, _ = EMA_SETS[ema_set]
@@ -62,6 +68,7 @@ def side_free(df: pd.DataFrame, ema_set: str, slope_min: float) -> pd.DataFrame:
     # ---- trend (15m EMAs), signed
     x['s_mid_slope'] = df[f'ema{m}_slope_15m']
     x['s_fast_slope'] = df[f'ema{f}_slope_15m']
+    x['s_fast_slope_5'] = (df[f'ema{f}_15m'] - df[f'ema{f}_15m'].shift(15)) / a15   # last 5 closed 15m candles (15 rows)
     x['s_spread_fast_mid'] = (df[f'ema{f}_15m'] - df[f'ema{m}_15m']) / a15
     x['s_spread_mid_200'] = (df[f'ema{m}_15m'] - df['ema200_15m']) / a15
     x['s_dist_fast'] = (c - df[f'ema{f}_15m']) / a5
@@ -70,6 +77,10 @@ def side_free(df: pd.DataFrame, ema_set: str, slope_min: float) -> pd.DataFrame:
     x['s_other_set_momentum'] = df[f'momentum_{other}_15m']
     x['touch_mid'] = df[f'touch_ema{m}_5m']
     x['momentum_age'] = np.where(sig != 0, _run_age(sig), 0)
+    # age of the trend itself (EMA order + mid EMA not flat): momentum_age restarts whenever the fast-EMA
+    # slope dips below slope_min for a moment, even inside a trend that is already hours old
+    mom = df[f'momentum_{ema_set}_15m'].fillna(0).to_numpy()
+    x['trend_age'] = np.where(mom != 0, _run_age(mom), 0)
 
     # ---- candle (5m)
     rng = (h - l).replace(0, np.nan)
@@ -78,6 +89,17 @@ def side_free(df: pd.DataFrame, ema_set: str, slope_min: float) -> pd.DataFrame:
     x['range_atr'] = (h - l) / a5
     x['up_wick'] = (h - np.maximum(o, c)) / a5
     x['down_wick'] = (np.minimum(o, c) - l) / a5
+
+    # ---- last 5 / 12 candles (5m): how price moved into the entry
+    green, red = (c > o).astype(float), (c < o).astype(float)
+    x['_green_5'], x['_red_5'] = green.rolling(5).sum(), red.rolling(5).sum()
+    x['_green_streak'], x['_red_streak'] = _streak(green.to_numpy()), _streak(red.to_numpy())
+    x['s_body_5'] = (c - o).rolling(5).mean() / a5                      # average body of the last 5 candles
+    x['range_5'] = (h - l).rolling(5).mean() / a5                       # average candle size of the last 5
+    x['_hh_5'] = (h > h.shift()).astype(float).rolling(5).sum()         # higher highs among the last 5
+    x['_ll_5'] = (l < l.shift()).astype(float).rolling(5).sum()         # lower lows among the last 5
+    x['_lo_12'] = (c - l.rolling(12).min()) / a5                         # above the last-hour low
+    x['_hi_12'] = (h.rolling(12).max() - c) / a5                         # below the last-hour high
 
     # ---- returns, signed, in 5m ATR
     for k in RET_BARS:
@@ -110,10 +132,12 @@ def side_free(df: pd.DataFrame, ema_set: str, slope_min: float) -> pd.DataFrame:
         for k in ('res_age', 'res_touches', 'sup_age', 'sup_touches'):
             x[f'_{k}_{tf}'] = df[f'{k}_{tf}']
 
-    # ---- round numbers (Osler): nearest level above / below, step = 10^(digits-2) of the price
-    step = 10.0 ** (np.floor(np.log10(c)) - 1)
-    x['_round_up'] = (np.ceil(c / step) * step - c) / a5
-    x['_round_dn'] = (c - np.floor(c / step) * step) / a5
+    # ---- round numbers (Osler): nearest level above / below on the ...000 / ...500 grid
+    # (half of 10^(digits-2) of the price). The grid jumps x10 when the price crosses 1 / 100 / 1,000 / 100,000,
+    # so the distance is clipped at ROUND_MAX_ATR: the feature means "a round level within 3 ATR", or 3 = none near
+    step = 10.0 ** (np.floor(np.log10(c)) - 1) / 2
+    x['_round_up'] = ((np.ceil(c / step) * step - c) / a5).clip(upper=ROUND_MAX_ATR)
+    x['_round_dn'] = ((c - np.floor(c / step) * step) / a5).clip(upper=ROUND_MAX_ATR)
     return x
 
 
@@ -125,12 +149,17 @@ def side_features(x: pd.DataFrame) -> pd.DataFrame:
     for col in x.columns:
         if col.startswith('s_'):
             out[col[2:]] = x[col] * s
-    for col in ('touch_mid', 'momentum_age', 'range_atr', 'vol_z', 'trades_z', 'atr_pct', 'atr_1h_over_5m',
+    for col in ('touch_mid', 'momentum_age', 'trend_age', 'range_atr', 'range_5', 'vol_z', 'trades_z', 'atr_pct', 'atr_1h_over_5m',
                 'atr_z_week', 'hour_sin', 'hour_cos', 'weekday'):
         out[col] = x[col]
     out['close_pos'] = np.where(long, x['close_pos'], 1 - x['close_pos'])        # 1 = closed at the trade's best end
     out['wick_with'] = np.where(long, x['down_wick'], x['up_wick'])               # rejection wick in favour
     out['wick_against'] = np.where(long, x['up_wick'], x['down_wick'])
+    out['with_5'] = np.where(long, x['_green_5'], x['_red_5'])            # of the last 5 candles, how many closed with the trade
+    out['streak'] = np.where(long, x['_green_streak'], x['_red_streak'])  # candles in a row with the trade, up to the entry
+    out['hh_5'] = np.where(long, x['_hh_5'], x['_ll_5'])                  # higher highs (long) / lower lows (short) in the last 5
+    out['swing_behind'] = np.where(long, x['_lo_12'], x['_hi_12'])        # room to the last-hour low (long) / high (short)
+    out['pullback'] = np.where(long, x['_hi_12'], x['_lo_12'])            # how far back from the last-hour high (long) / low (short)
     near_ahead = near_behind = 0
     for tf in ZONE_TFS:
         ahead = np.where(long, x[f'_res_{tf}'], x[f'_sup_{tf}'])                 # room until the opposing zone
