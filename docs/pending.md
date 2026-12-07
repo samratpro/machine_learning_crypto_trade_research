@@ -5,7 +5,7 @@ Last updated: 2026-12-08. Where things stand: [status.md](status.md).
 ## Decide
 
 - [ ] **Holdout test** of the 1h model (2026-05-20 →, one time only): now, or after the cost checks below?
-- [ ] **Commit** the work from sessions 2–4 (nothing is committed since `232c3dc`, list below)
+- [ ] **Merge** branch `1h-momentum-system` (commit `35cc18c`, pushed 2026-12-08) into `master`?
 - [ ] **Duplicate runs**: keep or drop (Housekeeping)
 
 ## Next steps (1h system)
@@ -38,9 +38,5 @@ These only matter if the 5m line is reopened:
 - [ ] Duplicate runs (same settings, same numbers):
   - 2026-12-07 04:10–04:16: 4 folders in `train/results/` + 4 rows in `results/trials.csv`
   - 2026-12-08 01:41 (`014114`–`014211`): 4 folders + 4 rows
-- [ ] Not committed yet:
-  - code: `features.py`, `features_1h.py` (new), `train/train_utils.py`, `train/model_train.ipynb`, `.gitignore`
-  - analysis: `analysis/model_report/`, `analysis/exit_report/`, `analysis/rule_report/` (new), `analysis/backtest_by_feature.ipynb`, `analysis/window_analysis.ipynb`
-  - results: `train/results/` (43 new run folders + `comparison.csv`), `results/trials.csv`
-  - docs: `status.md` (new), `pending.md`, `model_analysis.md` (new), `ml_train.md`, `paper_analysis.md`, `research_gap.md`, `guide.md`
+- [x] Sessions 2–4 committed and pushed: branch `1h-momentum-system`, commit `35cc18c`
   - not in git on purpose: `data/`, `raw_data/`, `raw_data_old/`, trade files in `analysis/*_report/*.parquet`
