@@ -8,7 +8,6 @@ data/
 # trained models / predictions: large, re-created by train/model_train.ipynb
 train/results/*/model.pkl
 train/results/*/predictions.parquet
-analysis/exit_report/*.parquet
 analysis/rule_report/*.parquet
 # secrets - never commit (load keys from environment variables)
 config.py

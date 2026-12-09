@@ -1,11 +1,11 @@
 """
 How far does price move in our favour while the momentum lasts?  (no stop, no TP - pure momentum test)
 
-Entry = momentum only (zone_create.entry_signal): bull -> long, bear -> short, none -> no entry.
+Entry = momentum only (features_1h.entry_signal, 1h candles): bull -> long, bear -> short, none -> no entry.
 For every entry candle i (signal at close of i, entry at the OPEN of i+1):
     the momentum "run" ends at the first candle k > i whose momentum is no longer the trade side
     (that momentum value is known at k's open, so the position is closed at open[k]).
-    a        = atr_5m of the signal candle i (closed -> no look-ahead), frozen for the whole trade
+    a        = ATR(1h) of the signal candle i (closed -> no look-ahead), frozen for the whole trade
     mfe_atr  = best favourable price move over candles i+1 .. k-1, in ATR     (max favourable excursion)
     mae_atr  = worst adverse price move over the same candles, in ATR (<= 0)  (max adverse excursion)
     end_atr  = move from entry to open[k] (exit when momentum ends), in ATR
@@ -20,16 +20,16 @@ Entries whose momentum is still running at the end of the data are dropped (outc
 import numpy as np
 import pandas as pd
 
-from zone_create import FAST_SLOPE_MIN, entry_signal
-from .window import ROOT, EMA_SETS
+from features_1h import entry_signal, SLOPE_MIN
+from .window import EMA_SETS, load
 from .sliding import all_symbols
 
 LEVELS = (1, 2, 3, 5, 10, 25)          # "reached k x ATR in favour" columns in summary()
 
 
-def _moves_one(df: pd.DataFrame, ema_set: str, slope_min: float = FAST_SLOPE_MIN) -> pd.DataFrame:
-    o, h, l = (df[f'{k}_5m'].to_numpy('float64') for k in ('open', 'high', 'low'))
-    atr = df['atr_5m'].to_numpy('float64')
+def _moves_one(df: pd.DataFrame, ema_set: str, slope_min: float = SLOPE_MIN) -> pd.DataFrame:
+    o, h, l = (df[k].to_numpy('float64') for k in ('open', 'high', 'low'))
+    atr = df['atr'].to_numpy('float64')
     side = entry_signal(df, ema_set, slope_min).astype(np.int64)
     n = len(df)
 
@@ -67,19 +67,16 @@ def _moves_one(df: pd.DataFrame, ema_set: str, slope_min: float = FAST_SLOPE_MIN
 
 
 def momentum_moves(symbols='ALL', ema_set: str = '13_48_200', start=None, end=None,
-                   slope_min: float = FAST_SLOPE_MIN, include_holdout: bool = False) -> pd.DataFrame:
+                   slope_min: float = SLOPE_MIN, include_holdout: bool = False) -> pd.DataFrame:
     """symbols: 'BTCUSDT' | 'ALL' | list. start / end: UTC period of the entry candles (end not included).
     include_holdout=False: entries from features.HOLDOUT_START on are left out (paper's final test)."""
     if ema_set not in EMA_SETS:
         raise ValueError(f'EMA_SET {ema_set!r}: use one of {list(EMA_SETS)}')
     if isinstance(symbols, str):
         symbols = all_symbols() if symbols.upper() == 'ALL' else [symbols]
-    cols = ['open_time', 'open_5m', 'high_5m', 'low_5m', 'atr_5m', f'momentum_{ema_set}_15m',
-            f'ema{EMA_SETS[ema_set][0]}_slope_15m']
     out = []
     for sym in symbols:
-        df = pd.read_parquet(ROOT / 'data' / f'{sym}_master.parquet', columns=cols)
-        mv = _moves_one(df, ema_set, slope_min)
+        mv = _moves_one(load(sym), ema_set, slope_min)
         if start is not None:
             mv = mv[mv['time'] >= pd.Timestamp(start, tz='UTC')]
         if end is not None:
@@ -90,7 +87,7 @@ def momentum_moves(symbols='ALL', ema_set: str = '13_48_200', start=None, end=No
         out.append(mv.assign(symbol=sym))
     res = pd.concat(out, ignore_index=True)
     import trial_log
-    trial_log.log('momentum_move', dict(symbols='+'.join(symbols), start=start, end=end, ema_set=ema_set,
+    trial_log.log('momentum_move', dict(tf='1h', symbols='+'.join(symbols), start=start, end=end, ema_set=ema_set,
                                         slope_min=slope_min, include_holdout=include_holdout),
                   {'entries': len(res), 'mfe_median_atr': res['mfe_atr'].median(),
                    'reach5_pct': (res['mfe_atr'] >= 5).mean(), 'end_mean_atr': res['end_atr'].mean()})

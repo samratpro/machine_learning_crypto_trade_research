@@ -1,9 +1,10 @@
 # Status
 
-Last updated: 2026-12-08. To-do list: [pending.md](pending.md). Older detail: [model_analysis.md](model_analysis.md), [feature_analysis.md](feature_analysis.md), [ml_train.md](ml_train.md), [paper_analysis.md](paper_analysis.md), [research_gap.md](research_gap.md).
+Last updated: 2026-12-10. To-do list: [pending.md](pending.md). Older detail: [model_analysis.md](model_analysis.md), [feature_analysis.md](feature_analysis.md), [ml_train.md](ml_train.md), [paper_analysis.md](paper_analysis.md), [research_gap.md](research_gap.md).
 
 ## In short
 
+- **2026-12-10: the 1h dataset now uses only `raw_data/` (the user's 3 years, 2023-11-21 →)**: `data/ml_1h_13_48_200_3y.parquet`, 30,955 dev entries (2023-11-29 → 2026-05-17, ~1.4k independent trades), rule alone 50.9 % win, +0.74 % ROE per trade. The older 1h data (`raw_data_old/`, 2017 →) was added by me in the r2 check without the user's clear agreement; the user wants only their 3 years, and it was deleted on 2026-12-10 together with the 5m data, code and all old run folders (pending.md, Housekeeping). **The model results below are from the first 1h dataset (2017 →) and must be re-run on the 3-year data.**
 - **Current system: 1h momentum entry + ML filter.** It works on everything tested so far (dev period only).
 - The rule alone makes +2.4 % ROE per trade. The model's top 20 % picks make **+6.4 %** (LightGBM), and that lift is very unlikely to be luck (P ≈ 0.002).
 - **Not checked yet:** funding, slippage, the holdout (2026-05-20 →, still untouched), and a correction for the 93 trials run so far.
@@ -36,9 +37,9 @@ Last updated: 2026-12-08. To-do list: [pending.md](pending.md). Older detail: [m
    - Beats random on longs (+7.0 vs +2.9 %) and shorts (−0.9 vs −2.2 %). Shorts still lose in absolute terms (the market drifted up).
    - The edge is smaller in recent years (+2.9 pp → +1.1 pp vs random). It may be fading.
 
-3. **Features** ([features_1h.py](../features_1h.py) → `data/ml_1h_13_48_200.parquet`): 51 features on 1h candles plus closed 4h / 1d candles made from them (trend, candle, returns, order flow, volatility, 4h / 1d trend and zones, BTC lead). Same rules as before: known at the signal close, ATR-scaled, flipped to the trade's side. `check_no_lookahead()` passes. Dev: 99,584 entries (2017-08 → 2026-05-17). Holdout: 6,060 rows, not used.
+3. **Features** ([features_1h.py](../features_1h.py) → `data/ml_1h_13_48_200.parquet`, first dataset 2017 →; now `_3y`, see In short): 51 features on 1h candles plus closed 4h / 1d candles made from them (trend, candle, returns, order flow, volatility, 4h / 1d trend and zones, BTC lead). Same rules as before: known at the signal close, ATR-scaled, flipped to the trade's side. `check_no_lookahead()` passes. Dev: 99,584 entries (2017-08 → 2026-05-17). Holdout: 6,060 rows, not used.
 
-4. **Model**: the notebook's 4 models, leaf sizes scaled to the smaller data (RF leaf 1500, LightGBM min_child 3000, XGBoost min_child_weight 700), take the top 20 %, 5 walk-forward folds testing 2020-04 → 2026-05. Runs `train/results/2026-12-08_024103` – `024116`.
+4. **Model**: the notebook's 4 models, leaf sizes scaled to the smaller data (RF leaf 1500, LightGBM min_child 3000, XGBoost min_child_weight 700), take the top 20 %, 5 walk-forward folds testing 2020-04 → 2026-05. Runs `2026-12-08_024103` – `024116` (folders deleted 2026-12-10; rows stay in `results/trials.csv`).
 
    | model | AUC | last fold | picks win | picks ROE | PF picks | all entries ROE | picks − all (95 % CI, by week) |
    |---|---|---|---|---|---|---|---|
@@ -58,7 +59,7 @@ Last updated: 2026-12-08. To-do list: [pending.md](pending.md). Older detail: [m
 | Entry | 1h EMA 13 / 48 / 200 in order, EMA48 not flat (< 0.25 ATR over 8 candles), EMA13 slope ≥ 0.05 ATR per candle in the trend direction. Signal at the 1h close, entry at the next 1h open, every signal candle trades |
 | Exits | in ATR(1h) at the signal: stop 5, trail starts at +5 and follows 5 behind, take profit 25, time limit 288 candles (12 days) |
 | Costs | 0.055 % per side (Bybit taker), leverage 5. **Funding and slippage not included** |
-| Data | Binance spot 1h: `raw_data_old/` (listing → 2023-11-20, downloaded by r2) + `raw_data/` (2023-11-21 →). Coins: BTC, ETH, BNB, XRP, SOL (from 2020-08) |
+| Data | Binance spot 1h, `raw_data/` only (2023-11-21 →, 3 years). Coins: BTC, ETH, BNB, XRP, SOL. (`raw_data_old/`, listing → 2023-11-20, was only for r2 and is deleted.) The 1d EMA200 features are empty for the first ~200 days (21 % of dev rows) |
 | Holdout | 2026-05-20 →, untouched |
 
 ### Not proven yet
@@ -66,7 +67,14 @@ Last updated: 2026-12-08. To-do list: [pending.md](pending.md). Older detail: [m
 - **Costs:** trades last up to 12 days, so funding can matter. Slippage, and spot vs perp prices, are not modelled.
 - **Trials:** 93 rows in `results/trials.csv`. SPA / PBO / Deflated Sharpe not run yet.
 - **Holdout:** the project rule for opening it (last fold AUC > 0.5 and picks above break-even) is now met for the first time. It's a one-time test.
-- The model settings were scaled, not tuned. The notebook still points at the old 5m dataset (it was run from a script).
+- The model settings were scaled, not tuned.
+
+### Code in sync (2026-12-10)
+
+Train and analysis now use the same 1h data, entry and exits:
+- `train/model_train.ipynb`: `data/ml_1h_13_48_200_3y.parquet`, leaf sizes scaled to its rows (RF leaf 500, LightGBM min_child 1000, XGBoost min_child_weight 230). Walk-forward tests 2024-08-25 → 2026-05-17 (5 blocks of ~4.4k entries).
+- `analysis/window_analysis.ipynb` and `analysis/backtest_by_feature.ipynb`: 1h candles from `features_1h.candles()`, ATR(1h) exits, time limit 288 h, `SLOPE_MIN` 0.05. Checked: the backtest's dev trades equal the dataset rows on all 5 coins (same entries, same ROE).
+- Backtest / momentum-move trial rows now carry `tf = 1h`.
 
 ## Old 5m system (closed)
 
@@ -94,7 +102,7 @@ Last updated: 2026-12-08. To-do list: [pending.md](pending.md). Older detail: [m
 | entries at the US open (09:30–10:20 NY) | – | – | 44.7 % / −1.01 % | worst time of day |
 | entries at the UTC daily open | – | – | 47.1 % / −0.04 % | likely noise |
 
-Run folders `train/results/2026-12-07_*` and `2026-12-08_01*`. Scripts: `analysis/model_report/`, `analysis/exit_report/`.
+Run folders `train/results/2026-12-07_*` and `2026-12-08_01*`, scripts `analysis/model_report/`, `analysis/exit_report/`: deleted 2026-12-10 (scripts in git history, commit `e5991ab`).
 
 ### Why it failed
 

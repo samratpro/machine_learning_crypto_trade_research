@@ -1,13 +1,14 @@
 """
 Sliding-window backtest (no plotting here).
 
-The same entry / stop-loss rules as window.py, run on every window of the period:
+The same 1h candles, entry and stop-loss rules as window.py (= the ML dataset, features_1h.py -> data/ml_1h_13_48_200_3y.parquet),
+run on every window of the period:
     WINDOW_SIZE 30, STEP 1  ->  candles 1-30, 2-31, 3-32, 4-33, ... up to the last candle
 A window owns the trades whose entry signal is inside it (a trade may close after the window ends),
 exactly like build_window().
 
     res = run_backtest('BTCUSDT', size=30)                 # one symbol, all data
-    res = run_backtest('ALL', size=30)                     # every symbol in data/
+    res = run_backtest('ALL', size=30)                     # every symbol of the 1h system (features_1h.SYMBOLS)
     res = run_backtest(['BTCUSDT', 'ETHUSDT'], size=30, start='2024-01-01', end='2025-01-01')
     res.runs['BTCUSDT'].trades   -> trades of the period, each counted once
     res.runs['BTCUSDT'].windows  -> one row per window
@@ -24,21 +25,20 @@ import numpy as np
 import pandas as pd
 from numpy.lib.stride_tricks import sliding_window_view
 
-from stop_loss import simulate_trades, STOP_LOSS, TRAIL_STEP, TAKE_PROFIT, TRAIL_GAP, FEE_RATE, ATR_COL, MAX_BARS
-from zone_create import FAST_SLOPE_MIN, entry_signal
-from .window import ROOT, EMA_SETS
+from stop_loss import simulate_trades, STOP_LOSS, TRAIL_STEP, TAKE_PROFIT, TRAIL_GAP, FEE_RATE, MAX_BARS, LEVERAGE
+from features_1h import entry_signal, SLOPE_MIN, SYMBOLS
+from .window import EMA_SETS, load
 
 
 def all_symbols() -> list[str]:
-    return sorted(p.name.replace('_master.parquet', '') for p in (ROOT / 'data').glob('*_master.parquet'))
+    return list(SYMBOLS)
 
 
 def _load(symbol: str, ema_set: str) -> pd.DataFrame:
     """Only the columns the backtest needs (keeps memory low for ALL symbols)."""
     f = EMA_SETS[ema_set][0]
-    cols = ['open_time', 'open_5m', 'high_5m', 'low_5m', 'close_5m', f'momentum_{ema_set}_15m',
-            f'ema{f}_slope_15m', ATR_COL]
-    return pd.read_parquet(ROOT / 'data' / f'{symbol}_master.parquet', columns=cols)
+    cols = ['open_time', 'open', 'high', 'low', 'close', f'momentum_{ema_set}', f'ema{f}_slope', 'atr']
+    return load(symbol)[cols]
 
 
 @dataclass
@@ -56,7 +56,7 @@ class Run:                       # one symbol
 
 def _outcomes(o, h, l, c, atr, count, side, sl, step, tp, gap, lev, fee, max_bars=MAX_BARS):
     """ROE of a trade (side 1 long / -1 short) opened at the next open after every candle 0..count-1.
-    sl / step / tp / gap are ATR multiples (atr of the signal candle).
+    sl / step / tp / gap are ATR multiples (ATR(1h) of the signal candle).
     Same bar logic as stop_loss._run_trade (stop first, then TP, then trail), written lean for speed."""
     n = len(o)
     gap = step if gap is None else gap
@@ -273,11 +273,11 @@ def _run_symbol(symbol, start, end, size, step, leverage, overlap, ema_set, stop
         print(f'{symbol}: skipped, period has {N} candles < WINDOW_SIZE {size}')
         return None
     df = df.iloc[p0:].reset_index(drop=True)          # trades may run past the period end
-    signal_col = f'entry_{ema_set}'
+    signal_col = 'entry'
     df[signal_col] = entry_signal(df, ema_set, slope_min)   # momentum only (incl. fast EMA slope minimum)
 
     # every signal's own trade; overlap=False only changes which ones are taken
-    tr = simulate_trades(df, signal_col=signal_col, leverage=leverage, stop_loss=stop_loss,
+    tr = simulate_trades(df, signal_col=signal_col, atr_col='atr', leverage=leverage, stop_loss=stop_loss,
                          trail_step=trail_step, take_profit=take_profit, trail_gap=trail_gap,
                          last_signal=N - 1, overlap=True, max_bars=max_bars)
     sig_roe, exit_idx = np.full(N, np.nan), np.zeros(N, dtype=np.int64)
@@ -299,8 +299,8 @@ def _run_symbol(symbol, start, end, size, step, leverage, overlap, ema_set, stop
     windows.insert(0, 'symbol', symbol)
     run = Run(symbol, pd.Timestamp(t[0]), pd.Timestamp(t[-1]), N, tr, windows)
     if classify:
-        o, h, l, c = (df[f'{k}_5m'].to_numpy(dtype='float64') for k in ('open', 'high', 'low', 'close'))
-        atr = df[ATR_COL].to_numpy(dtype='float64')
+        o, h, l, c = (df[k].to_numpy(dtype='float64') for k in ('open', 'high', 'low', 'close'))
+        atr = df['atr'].to_numpy(dtype='float64')
         args = (stop_loss, trail_step, take_profit, trail_gap, leverage, FEE_RATE, max_bars)
         run.signal = df[signal_col].to_numpy()[:N]
         run.long_roe = _outcomes(o, h, l, c, atr, N, 1, *args)
@@ -340,16 +340,17 @@ def _metrics(trades: pd.DataFrame, windows: pd.DataFrame, margin: float, candles
 
 
 def run_backtest(symbols='BTCUSDT', size: int = 30, step: int = 1, start=None, end=None,
-                 leverage: float = 10, overlap: bool = True, ema_set: str = '9_21_200',
+                 leverage: float = LEVERAGE, overlap: bool = True, ema_set: str = '13_48_200',
                  stop_loss: float = STOP_LOSS, trail_step: float = TRAIL_STEP, take_profit: float = TAKE_PROFIT,
-                 trail_gap=TRAIL_GAP, slope_min: float = FAST_SLOPE_MIN, max_bars=MAX_BARS,
+                 trail_gap=TRAIL_GAP, slope_min: float = SLOPE_MIN, max_bars=MAX_BARS,
                  margin_usdt: float = 100,
                  classify: bool = True, verbose: bool = True, include_holdout: bool = False) -> Result:
-    """symbols: 'BTCUSDT' | 'ALL' (every data/*_master.parquet) | ['BTCUSDT', 'ETHUSDT', ...]
+    """symbols: 'BTCUSDT' | 'ALL' (features_1h.SYMBOLS) | ['BTCUSDT', 'ETHUSDT', ...]
        size: candles per window; step: candles between window starts (1 = 1-30, 2-31, ...)
        start / end: period (UTC, end not included; None = first / last candle of the data).
-       stop_loss / trail_step / take_profit / trail_gap: ATR multiples (atr_5m at the signal candle).
-       classify: also simulate a long and a short from every candle -> precision / recall / f1 of the entry (~11 s / symbol).
+       stop_loss / trail_step / take_profit / trail_gap: ATR multiples (ATR(1h) at the signal candle).
+       max_bars: time limit in 1h candles (288 = 12 days).
+       classify: also simulate a long and a short from every candle -> precision / recall / f1 of the entry.
        include_holdout: False (default) cuts the period at features.HOLDOUT_START - the last 6 months are the
                         paper's final test and must not be used for tuning. Every call is logged to results/trials.csv."""
     if ema_set not in EMA_SETS:
@@ -357,6 +358,8 @@ def run_backtest(symbols='BTCUSDT', size: int = 30, step: int = 1, start=None, e
     size, step = int(size), int(step)
     if size < 1 or step < 1:
         raise ValueError('WINDOW_SIZE and STEP must be >= 1')
+    if not slope_min > 0:
+        raise ValueError(f'SLOPE_MIN must be > 0 (got {slope_min}): a flat or opposite fast EMA is no momentum')
     from features import HOLDOUT_START
     if not include_holdout:
         e = None if end is None else pd.Timestamp(end, tz='UTC')
@@ -396,7 +399,7 @@ def run_backtest(symbols='BTCUSDT', size: int = 30, step: int = 1, start=None, e
     key = 'ALL' if 'ALL' in summary.columns else summary.columns[0]
     pick = ['trades', 'win rate', 'profit factor', 'total P&L $', 'avg $ / trade', 'max drawdown $',
             'entry precision', 'entry lift (precision / base)']
-    trial_log.log('backtest', dict(symbols='+'.join(runs), start=start, end=end, size=size, step=step,
+    trial_log.log('backtest', dict(tf='1h', symbols='+'.join(runs), start=start, end=end, size=size, step=step,
                                    leverage=leverage, overlap=overlap, ema_set=ema_set, slope_min=slope_min,
                                    stop_loss=stop_loss, trail_step=trail_step, take_profit=take_profit,
                                    trail_gap=trail_gap, max_bars=max_bars, include_holdout=include_holdout),

@@ -1,5 +1,5 @@
 """
-EMA features (docs/ema.md) - computed on 15m candles.
+EMA features (docs/ema.md) - used on 1h candles (features_1h.py) and the 4h / 1d candles made from them.
 
 Two separate tests (docs/entry.md: never apply both at the same time):
   9 / 21 / 200   bullish: EMA9 > EMA21 > EMA200    bearish: EMA200 > EMA21 > EMA9
@@ -8,8 +8,7 @@ No momentum: middle EMA (EMA21 for the 9 test, EMA48 for the 13 test) is straigh
 
 momentum_9_21_200 / momentum_13_48_200:  1 = bullish, -1 = bearish, 0 = no momentum
 
-Call add_emas() on the raw 15m frame BEFORE data_merge.prepare_htf_data(),
-the 15m values only reach a 5m row once their 15m candle has closed (no leakage).
+features_1h.prepare() calls add_emas() on the 1h candles; values are known at each candle's close.
 """
 import numpy as np
 import pandas as pd
@@ -17,11 +16,11 @@ import pandas as pd
 EMA_PERIODS = [9, 13, 21, 48, 200]
 EMA_SETS = {"9_21_200": (9, 21, 200), "13_48_200": (13, 48, 200)}
 
-# "straight": the middle EMA moved less than FLAT_ATR x ATR(15m) over the last FLAT_BARS candles
-FLAT_BARS = 8          # 8 x 15m = 2 hours
+# "straight": the middle EMA moved less than FLAT_ATR x ATR over the last FLAT_BARS candles
+FLAT_BARS = 8          # 8 candles (8 hours on 1h)
 FLAT_ATR = 0.25
 
-# fast EMA (EMA9 / EMA13) slope: change since the previous closed 15m candle, in ATR units.
+# fast EMA (EMA9 / EMA13) slope: change since the previous closed candle, in ATR units.
 # The entry needs it in the momentum direction (bull: > 0, bear: < 0) - docs/entry.md
 FAST_SLOPE_BARS = 1
 

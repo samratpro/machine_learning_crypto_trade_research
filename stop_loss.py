@@ -1,8 +1,9 @@
 """
 Stop-loss / trailing / take-profit simulation (docs/stop_loss.md).
 
-Every distance is measured in ATR (atr_5m = 14-period ATR of the 5m candles, value at the signal candle,
+Every distance is measured in ATR (14-period ATR of the trade's candles, value at the signal candle,
 which is already closed when the trade opens -> no look-ahead). The ATR is frozen for the whole trade.
+Works on 5m master files (open_5m ..., atr_col='atr_5m') and on 1h candles (open ..., atr_col='atr').
 
   - Initial stop            -> STOP_LOSS x ATR against the entry
   - Trail                   -> once the best price is TRAIL_STEP x ATR in profit, the stop follows the best
@@ -78,17 +79,18 @@ def simulate_trades(df: pd.DataFrame, signal_col: str = "entry_9_21_200",
                     overlap=False, atr_col=ATR_COL, max_bars=MAX_BARS) -> pd.DataFrame:
     """signal_col: 1 = long, -1 = short, 0 = nothing.
     stop_loss / trail_step / take_profit / trail_gap: ATR multiples (atr_col at the signal candle).
-    max_bars: time limit in 5m candles (None = hold until stop / TP / end of data).
+    max_bars: time limit in candles (None = hold until stop / TP / end of data).
     Signal is read at the candle close, entry at the next candle open.
     overlap=False: one position at a time (signals while in a trade are skipped).
     overlap=True : every signal candle opens its own trade (docs/entry.md "each 5 min candle").
     keep_path=True adds 'stop_path' (stop per bar) for charting.
     last_signal: stop looking for new signals after this row (faster window tests)."""
     t = df["open_time"].to_numpy()
-    o = df["open_5m"].to_numpy(dtype="float64")
-    h = df["high_5m"].to_numpy(dtype="float64")
-    l = df["low_5m"].to_numpy(dtype="float64")
-    c = df["close_5m"].to_numpy(dtype="float64")
+    px = "_5m" if "open_5m" in df else ""        # 5m master: open_5m ... | 1h candles: open ...
+    o = df[f"open{px}"].to_numpy(dtype="float64")
+    h = df[f"high{px}"].to_numpy(dtype="float64")
+    l = df[f"low{px}"].to_numpy(dtype="float64")
+    c = df[f"close{px}"].to_numpy(dtype="float64")
     atr = df[atr_col].to_numpy(dtype="float64")
     sig = df[signal_col].to_numpy()
 

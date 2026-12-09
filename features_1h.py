@@ -3,8 +3,9 @@ ML dataset for the 1h momentum entry (plan: rules -> features -> model, docs/pen
 
     import features_1h as F1
     F1.check_no_lookahead()                          # True = no feature uses a later candle
-    ds = F1.build_dataset()                          # one row per 1h momentum entry, all coins, listing -> today
-    ds.to_parquet('data/ml_1h_13_48_200.parquet', index=False)
+    ds = F1.build_dataset()                          # one row per 1h momentum entry, all coins, raw_data/ (3 years)
+    ds.to_parquet('data/ml_1h_13_48_200_3y.parquet', index=False)
+    df = F1.candles('BTCUSDT')                       # same 1h candles for the analysis notebooks (chart, backtest)
 
 Entry (picked by analysis/rule_report/r1_rule_search.py, confirmed on unseen years by r2_old_history.py):
   1h EMA 13/48/200 momentum + fast EMA slope >= 0.05 ATR(1h), signal at the 1h close, entry at the next open.
@@ -13,7 +14,9 @@ time limit 288 candles (12 days), fee 0.055 % per side, leverage 5, every signal
 
 Same feature rules as features.py: known at the signal close, ATR-scaled (no raw prices), side-relative
 (positive = in favour of the trade). 4h and 1d candles are made from the 1h candles and reach a 1h row only
-after they have closed. Data: raw_data_old/<SYM>_1h.csv (listing -> 2023-11-20) + raw_data/<SYM>_1h.csv.
+after they have closed. Data: raw_data/<SYM>_1h.csv only (download_data.py, 3 years: 2023-11-21 ->).
+(raw_data_old/, listing -> 2023-11-20, is only for the unseen-years check r2_old_history.py; the first 1h dataset,
+data/ml_1h_13_48_200.parquet, used both folders - runs train/results/2026-12-08_0241*.)
 The output has the same meta columns as features.py, so train/train_utils.py works on it unchanged.
 """
 import numpy as np
@@ -22,7 +25,7 @@ import pandas as pd
 from ema_create import add_emas, _atr
 from zone_create import add_zones
 from stop_loss import simulate_trades
-from features import _z, _run_age, _uniqueness
+from features import _z, _run_age, _uniqueness, ROOT
 
 SYMBOLS = ['BNBUSDT', 'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT']
 SLOPE_MIN = 0.05
@@ -32,8 +35,8 @@ COLS = ['open_time', 'open', 'high', 'low', 'close', 'volume', 'trades', 'taker_
 
 
 def load_1h(symbol):
-    parts = [pd.read_csv(f'{folder}/{symbol}_1h.csv', usecols=COLS) for folder in ('raw_data_old', 'raw_data')]
-    df = pd.concat(parts, ignore_index=True)
+    """1h candles of raw_data/ (the 3 years downloaded by download_data.py)."""
+    df = pd.read_csv(ROOT / 'raw_data' / f'{symbol}_1h.csv', usecols=COLS)
     df['open_time'] = pd.to_datetime(df['open_time'], utc=True, format='ISO8601')
     return df.drop_duplicates('open_time').sort_values('open_time').reset_index(drop=True)
 
@@ -46,7 +49,8 @@ def context(df1h, tf):
     x = add_emas(add_zones(x, tf))                       # add_zones adds atr, res / sup, ages, touches
     x['available_at'] = x['open_time'] + pd.Timedelta(CONTEXT[tf])
     keep = ['atr', 'ema200', 'ema48_slope', 'momentum_13_48_200', 'res', 'sup',
-            'res_age', 'res_touches', 'sup_age', 'sup_touches']
+            'res_age', 'res_touches', 'sup_age', 'sup_touches',
+            'res_hi', 'res_lo', 'sup_hi', 'sup_lo']              # zone bands: chart only
     return x[['available_at'] + keep].rename(columns={c: f'{c}_{tf}' for c in keep})
 
 
@@ -60,9 +64,23 @@ def prepare(df1h):
     return df
 
 
-def entry_signal(df):
-    m = df['momentum_13_48_200'].fillna(0).to_numpy()
-    return np.where(m * df['ema13_slope'].to_numpy() >= SLOPE_MIN, m, 0).astype('int8')
+def candles(symbol):
+    """1h candles for the analysis notebooks (window chart, sliding backtest): the same data, EMAs, ATR and
+    closed 4h / 1d context as the ML dataset, plus 1h zone bands and the taker buy ratio for the chart."""
+    df = prepare(load_1h(symbol))
+    z = add_zones(df[['open', 'high', 'low', 'close']], '1h')
+    for c in ('res_hi', 'res_lo', 'sup_hi', 'sup_lo'):
+        df[f'{c}_1h'] = z[c]
+    df['taker_buy_ratio'] = df['taker_buy_base'] / df['volume'].replace(0, np.nan)
+    return df
+
+
+def entry_signal(df, ema_set='13_48_200', slope_min=SLOPE_MIN):
+    """1 = long, -1 = short, 0 = none: EMA order + middle EMA not flat (momentum_<set>)
+    + fast EMA slope >= slope_min ATR(1h) per candle in the trend direction."""
+    fast = int(ema_set.split('_')[0])
+    m = df[f'momentum_{ema_set}'].fillna(0).to_numpy()
+    return np.where(m * df[f'ema{fast}_slope'].to_numpy() >= slope_min, m, 0).astype('int8')
 
 
 def side_free(df, sig):
@@ -166,8 +184,7 @@ def build_symbol(symbol, btc=None):
     df, sig, feats = features(load_1h(symbol), btc)
     if symbol == 'BTCUSDT':
         feats[['btc_ret_12', 'btc_ret_48', 'btc_momentum']] = np.nan
-    prices = df.rename(columns={'open': 'open_5m', 'high': 'high_5m', 'low': 'low_5m', 'close': 'close_5m'})
-    tr = simulate_trades(prices.assign(sig=sig), 'sig', atr_col='atr', overlap=True)
+    tr = simulate_trades(df.assign(sig=sig), 'sig', atr_col='atr', overlap=True)
     tr = tr[tr['exit_reason'] != 'open_eod']
     rows = feats.loc[tr['signal_idx'].to_numpy()].reset_index(drop=True)
     rows.insert(1, 'symbol', symbol)
@@ -189,7 +206,7 @@ def build_dataset(symbols=SYMBOLS):
     return pd.concat(parts, ignore_index=True).sort_values(['time', 'symbol'], kind='stable').reset_index(drop=True)
 
 
-def check_no_lookahead(symbol='ETHUSDT', cuts=(30_000, 60_000)):
+def check_no_lookahead(symbol='ETHUSDT', cuts=(10_000, 20_000)):
     """Features from the full data must equal features from data cut at row k, for every row before the cut."""
     df1h = load_1h(symbol)
     _, _, full = features(df1h)

@@ -19,14 +19,17 @@ Feature rules (docs/guide.md, research_gap.md B6/A2-A6):
     "positive" always means "in favour of the trade" -> one model for longs and shorts
   - continuous values, no hand-picked 0/1 thresholds
 """
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
-from analysis.window import ROOT, EMA_SETS
+from ema_create import EMA_SETS
 from stop_loss import (simulate_trades, STOP_LOSS, TRAIL_STEP, TAKE_PROFIT, TRAIL_GAP, MAX_BARS, LEVERAGE,
                        FEE_RATE)
 from zone_create import FAST_SLOPE_MIN, entry_signal
 
+ROOT = Path(__file__).resolve().parent
 HOLDOUT_START = pd.Timestamp('2026-05-20', tz='UTC')   # last 6 months: final test only, never tune on it
 ZONE_TFS = ('15m', '1h', '4h', '1d')
 RET_BARS = (1, 3, 12, 48, 288)          # past returns, 5m candles
@@ -228,9 +231,10 @@ def build_dataset(symbols='ALL', ema_set: str = '13_48_200', slope_min: float = 
     """One row per momentum entry candle, all symbols. exits: stop_loss / trail_step / take_profit / trail_gap /
     max_bars / leverage / fee_rate (defaults from stop_loss.py)."""
     global FEATURES
-    from analysis.sliding import all_symbols
-    if isinstance(symbols, str):
-        symbols = all_symbols() if symbols.upper() == 'ALL' else [symbols]
+    if isinstance(symbols, str) and symbols.upper() == 'ALL':
+        symbols = sorted(p.name.replace('_master.parquet', '') for p in (ROOT / 'data').glob('*_master.parquet'))
+    elif isinstance(symbols, str):
+        symbols = [symbols]
     btc = _load('BTCUSDT')[['open_time', 'close_5m', 'atr_5m', f'momentum_{ema_set}_15m']]
     parts = []
     for s in symbols:

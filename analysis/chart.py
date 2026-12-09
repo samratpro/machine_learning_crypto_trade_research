@@ -7,7 +7,7 @@ from plotly.subplots import make_subplots
 from zone_create import TAKER_BUY_RATIO
 from . import theme as T
 
-FIVE_MIN = pd.Timedelta('5min')
+BAR = pd.Timedelta('1h')                 # one candle
 
 
 def _ext(s):
@@ -19,10 +19,10 @@ def _ext(s):
 def _price_range(win, highlight, zoom=False):
     """zoom=False: keep candles + all 3 EMAs + highlighted trade's stop / TP in view.
        zoom=True : fit the candles + fast EMA only, so small EMA moves are visible (other lines may be cut off)."""
-    levels = [win.w['low_5m'].min(), win.w['high_5m'].max()]
+    levels = [win.w['low'].min(), win.w['high'].max()]
     emas = list(map(int, win.ema_set.split('_')))
     for p in (emas[:1] if zoom else emas):              # zoom: fast EMA only | else all 3 (incl. EMA200)
-        s = win.w[f'ema{p}_15m']
+        s = win.w[f'ema{p}']
         levels += [s.min(), s.max()]
     if len(win.trades):                                 # every exit price stays in view
         levels += [win.trades['exit'].min(), win.trades['exit'].max()]
@@ -53,24 +53,22 @@ def _zones(fig, win, x, x_ext, show_zones, y0, y1):
 
 def _emas(fig, win, x):
     for p in map(int, win.ema_set.split('_')):        # only the selected pair's 3 EMAs
-        col, color, name = f'ema{p}_15m', T.EMA_COLORS[p], f'EMA{p}'
-        s = win.w[col].reset_index(drop=True)
-        keep = s.ne(s.shift())          # one point per 15m update -> smooth and exact
-        keep.iloc[-1] = True
-        fig.add_trace(go.Scatter(x=x[keep], y=s[keep], mode='lines', name=name, line=dict(color=color, width=1.6),
+        color, name = T.EMA_COLORS[p], f'EMA{p}'
+        s = win.w[f'ema{p}'].reset_index(drop=True)
+        fig.add_trace(go.Scatter(x=x, y=s, mode='lines', name=name, line=dict(color=color, width=1.6),
                                  hovertemplate=f'{name} %{{y:,.1f}}<extra></extra>'), 1, 1)
 
 
 def _candles(fig, win, x):
     w = win.w
-    fig.add_trace(go.Candlestick(x=x, open=w['open_5m'], high=w['high_5m'], low=w['low_5m'], close=w['close_5m'],
-                                 name='5m', showlegend=False,
+    fig.add_trace(go.Candlestick(x=x, open=w['open'], high=w['high'], low=w['low'], close=w['close'],
+                                 name='1h', showlegend=False,
                                  increasing=dict(line=dict(color=T.GREEN, width=1), fillcolor=T.GREEN),
                                  decreasing=dict(line=dict(color=T.RED, width=1), fillcolor=T.RED)), 1, 1)
     sk = win.skipped
     if len(sk):
         up = sk['entry'] == 1
-        fig.add_trace(go.Scatter(x=sk['open_time'], y=np.where(up, sk['low_5m'], sk['high_5m']), mode='markers',
+        fig.add_trace(go.Scatter(x=sk['open_time'], y=np.where(up, sk['low'], sk['high']), mode='markers',
                                  name='skipped (already in trade)', hoverinfo='skip',
                                  marker=dict(symbol=np.where(up, 'triangle-up-open', 'triangle-down-open'),
                                              size=10, color=T.CYAN, line=dict(width=1.5))), 1, 1)
@@ -83,7 +81,7 @@ def _trade_detail(fig, win, t, n, margin_usdt):
     a, b = start + int(t.entry_idx), min(start + int(t.exit_idx), end)
     tx = df['open_time'].iloc[a:b + 1].reset_index(drop=True)
     stops = pd.Series(t.stop_path[:len(tx)])
-    tx_end = tx.iloc[-1] + FIVE_MIN
+    tx_end = tx.iloc[-1] + BAR
     roe_of = lambda px: sgn * (px / t.entry - 1) * win.leverage
 
     fig.add_trace(go.Scatter(x=[tx.iloc[0], tx_end], y=[t.entry] * 2, mode='lines', name=f'#{n} entry',
@@ -113,8 +111,8 @@ def _trades(fig, win, margin_usdt, highlight):
     Trades that exit after the window: gray dotted path to the window end, and the real exit drawn
     in the right margin (one marker per exit time/price, label = time + trade numbers)."""
     rows, later = [], {}
-    end_time = win.w['open_time'].iloc[-1] + FIVE_MIN
-    last_close = win.w['close_5m'].iloc[-1]
+    end_time = win.w['open_time'].iloc[-1] + BAR
+    last_close = win.w['close'].iloc[-1]
     for n, (_, t) in enumerate(win.trades.iterrows(), 1):
         sgn = 1 if t.side == 'long' else -1
         inside = win.start + int(t.exit_idx) <= win.end
@@ -144,7 +142,7 @@ def _trades(fig, win, margin_usdt, highlight):
                      f'{t.stop_init:,.2f}', f'{t.take_profit:,.2f}', int(t.trail_steps),
                      pd.Timestamp(t.exit_time).strftime('%m-%d %H:%M'), f'{t.exit:,.2f}', t.exit_reason,
                      int(t.bars_held), f'{t.roe:+.1%}', f'{t.roe * margin_usdt:+,.2f}'])
-    x_out = end_time + FIVE_MIN                   # right margin = "after the window"
+    x_out = end_time + BAR                        # right margin = "after the window"
     for (et, px, reason), tl in later.items():
         nums = ','.join(f'#{n}' for n, _ in tl)
         avg = sum(r for _, r in tl) / len(tl)
@@ -153,7 +151,7 @@ def _trades(fig, win, margin_usdt, highlight):
                                  marker=dict(symbol='x', size=10, color=col, line=dict(width=1, color='black')),
                                  hovertemplate=f'{nums} {reason} {et:%m-%d %H:%M} @ {px:,.2f} · avg {avg:+.1%}<extra></extra>'), 1, 1)
         fig.add_annotation(x=x_out, y=px, xanchor='left', showarrow=False, row=1, col=1, xshift=8,
-                           text=f'<b>OUT {et:%H:%M}</b> {reason} {px:,.0f} ({nums})', font=dict(size=9, color=col))
+                           text=f'<b>OUT {et:%m-%d %H:%M}</b> {reason} {px:,.0f} ({nums})', font=dict(size=9, color=col))
     if later:
         fig.add_vline(x=end_time, line=dict(color=T.MUTED, width=1, dash='dash'), row=1, col=1)
         fig.add_annotation(x=end_time, y=1, yref='y domain', xanchor='left', showarrow=False, row=1, col=1,
@@ -162,16 +160,16 @@ def _trades(fig, win, margin_usdt, highlight):
 
 
 def _last_price(fig, win):
-    last = win.w['close_5m'].iloc[-1]
+    last = win.w['close'].iloc[-1]
     fig.add_hline(y=last, line=dict(color=T.BLUE, width=1, dash='dot'), row=1, col=1)
     fig.add_annotation(x=1, xref='x domain', y=last, yref='y', xanchor='left', showarrow=False, bgcolor=T.BLUE,
                        text=f'<b>{last:,.2f}</b>', font=dict(color='white', size=10))
 
 
 def _volume(fig, win, x):
-    br = win.w['taker_buy_ratio_5m']
+    br = win.w['taker_buy_ratio']
     vcol = np.where(br > TAKER_BUY_RATIO, T.GREEN, np.where(br < 1 - TAKER_BUY_RATIO, T.RED, T.GRAY))
-    fig.add_trace(go.Bar(x=x, y=win.w['volume_5m'], marker_color=vcol, opacity=0.8, showlegend=False, name='volume',
+    fig.add_trace(go.Bar(x=x, y=win.w['volume'], marker_color=vcol, opacity=0.8, showlegend=False, name='volume',
                          customdata=br, hovertemplate='vol %{y:,.0f} · buy %{customdata:.0%}<extra></extra>'), 2, 1)
     fig.add_trace(go.Scatter(x=x, y=win.vol_avg, mode='lines', line=dict(color=T.MUTED, width=1, dash='dot'),
                              showlegend=False, hoverinfo='skip'), 2, 1)
@@ -213,11 +211,11 @@ def _trade_table(fig, rows):
                    font=dict(color=[T.TXT] * 11 + [pnl_col, pnl_col], size=11))), 4, 1)
 
 
-def plot_window(win, margin_usdt=100, show_zones=('15m', '1h'), highlight=1, height=1150, zoom=False):
+def plot_window(win, margin_usdt=100, show_zones=('1h', '4h'), highlight=1, height=1150, zoom=False):
     """highlight: trade number (1 = first) drawn with full stop/TP detail; None for none.
        zoom: True -> y-axis fits the candles + fast EMA (EMA slope easy to see), False -> everything in view."""
     x = win.w['open_time'].reset_index(drop=True)
-    x_ext = pd.concat([x, pd.Series([x.iloc[-1] + FIVE_MIN])], ignore_index=True)
+    x_ext = pd.concat([x, pd.Series([x.iloc[-1] + BAR])], ignore_index=True)
     y0, y1 = _price_range(win, highlight, zoom)
 
     fig = make_subplots(rows=4, cols=1, row_heights=[0.52, 0.09, 0.05, 0.34], vertical_spacing=0.03,
@@ -235,17 +233,17 @@ def plot_window(win, margin_usdt=100, show_zones=('15m', '1h'), highlight=1, hei
     net = tr['roe'].sum() * margin_usdt if len(tr) else 0.0
     wins = int((tr['roe'] > 0).sum()) if len(tr) else 0
     ema_label = win.ema_set.replace('_', '/')
-    title = (f"<b>{win.symbol} · 5m · EMA {ema_label}</b>   {x.iloc[0]:%Y-%m-%d %H:%M} → {x.iloc[-1]:%H:%M}   "
+    title = (f"<b>{win.symbol} · 1h · EMA {ema_label}</b>   {x.iloc[0]:%Y-%m-%d %H:%M} → {x.iloc[-1]:%m-%d %H:%M}   "
              f"<span style='color:{T.GREEN if net >= 0 else T.RED}'>{len(tr)} trades · {net:+,.2f}$</span>   "
              f"W {wins} / L {len(tr) - wins}   ·   {'every candle' if win.overlap else 'one at a time'}"
              f"{'' if win.overlap else f' (skipped {len(win.skipped)})'}   ·   "
              f"{win.leverage:g}x · ${margin_usdt}/trade   ·   momentum now: {win.table['MOMENTUM'].iloc[-1]}")
 
     later = len(win.trades) and (win.trades['exit_idx'] >= win.candles).any()
-    xr = [x.iloc[0] - FIVE_MIN, x.iloc[-1] + (16 if later else 6) * FIVE_MIN]   # room for exit-after-window labels
+    xr = [x.iloc[0] - BAR, x.iloc[-1] + (16 if later else 6) * BAR]   # room for exit-after-window labels
     for r in (1, 2, 3):
         fig.update_xaxes(range=xr, row=r, col=1, showgrid=r == 1, gridcolor=T.GRID, rangeslider_visible=False,
-                         showticklabels=r == 3, matches='x', tickformat='%H:%M', color=T.MUTED)
+                         showticklabels=r == 3, matches='x', tickformat='%m-%d %H:%M', color=T.MUTED)
     fig.update_yaxes(range=[y0, y1], row=1, col=1, side='right', gridcolor=T.GRID, tickformat=',.0f', color=T.MUTED)
     fig.update_yaxes(showticklabels=False, showgrid=False, row=2, col=1)
     fig.update_yaxes(visible=False, range=[0, 1], row=3, col=1)
