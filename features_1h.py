@@ -75,12 +75,36 @@ def candles(symbol):
     return df
 
 
-def entry_signal(df, ema_set='13_48_200', slope_min=SLOPE_MIN):
+def entry_signal(df, ema_set='13_48_200', slope_min=SLOPE_MIN, strong=False):
     """1 = long, -1 = short, 0 = none: EMA order + middle EMA not flat (momentum_<set>)
-    + fast EMA slope >= slope_min ATR(1h) per candle in the trend direction."""
+    + fast EMA slope >= slope_min ATR(1h) per candle in the trend direction.
+    strong=True: keep only the signals that also pass the strong-trend filter (strong_trend below)."""
     fast = int(ema_set.split('_')[0])
     m = df[f'momentum_{ema_set}'].fillna(0).to_numpy()
-    return np.where(m * df[f'ema{fast}_slope'].to_numpy() >= slope_min, m, 0).astype('int8')
+    sig = np.where(m * df[f'ema{fast}_slope'].to_numpy() >= slope_min, m, 0).astype('int8')
+    if strong:
+        sig = np.where(strong_trend(df, sig), sig, 0).astype('int8')
+    return sig
+
+
+# Strong-trend filter (no model). Cut-offs = the 90th percentile of the dev entries of the first half
+# (2023-11-29 -> 2025-02-17), then tested unchanged on the second half (2025-02-17 -> 2026-05-17):
+#   all entries 52.0 % win, +0.5 % ROE  ->  filtered 71.9 % win, +13.1 % ROE (519 entries, 106 episodes)
+#   first half: 68.1 % win (542 entries, 130 episodes). Fails on SOL (36 % in half 2). Funding / slippage not included.
+# Only 1 of 146 window / cut-off combos tried held >= 68 % in both halves: treat it as a trial, not a proven edge.
+STRONG_RET_72 = 10.0       # move of the last 72 1h candles, in ATR(1h), in the trade's direction
+STRONG_SLOPE_4H = 1.15     # 4h EMA48 slope (ema48_slope_4h), in the trade's direction
+STRONG_DIST_200 = 8.3      # close above EMA200 (long) / below (short), in ATR(1h)
+
+
+def strong_trend(df, sig):
+    """True where the trend is already strong and stretched in the signal's direction (sig: 1 / -1 / 0)."""
+    side = np.asarray(sig, dtype=float)
+    c, a = df['close'], df['atr']
+    ret_72 = ((c - c.shift(72)) / a).to_numpy() * side
+    slope_4h = df['ema48_slope_4h'].to_numpy() * side
+    dist_200 = ((c - df['ema200']) / a).to_numpy() * side
+    return (side != 0) & (ret_72 >= STRONG_RET_72) & (slope_4h >= STRONG_SLOPE_4H) & (dist_200 >= STRONG_DIST_200)
 
 
 def side_free(df, sig):

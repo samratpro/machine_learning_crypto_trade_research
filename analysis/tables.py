@@ -12,9 +12,10 @@ def rules(win):
           '| state:', t['STATE'].value_counts().to_dict())
     tick = lambda v: '✔' if v else '✘'
     on = lambda color: (lambda v: f'color: {color}' if v else f'color: {theme.MUTED}')
+    checks = [k for k in (c['flat'], c['fslope_ok'], c['strong']) if k in t.columns]   # STRONG TREND only when the filter is on
     return (t.style
-            .format({k: tick for k in (c['bull'], c['bear'], c['flat'], c['fslope_ok'])}, precision=2)
-            .map(on(theme.GREEN), subset=[c['bull'], c['flat'], c['fslope_ok']])
+            .format({k: tick for k in [c['bull'], c['bear']] + checks}, precision=2)
+            .map(on(theme.GREEN), subset=[c['bull']] + checks)
             .map(on(theme.RED), subset=[c['bear']])
             .map(lambda v: theme.CELL_COLORS.get(v, ''), subset=['MOMENTUM', 'ENTRY', 'STATE']))
 

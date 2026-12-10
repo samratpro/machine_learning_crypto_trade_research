@@ -37,8 +37,9 @@ def all_symbols() -> list[str]:
 def _load(symbol: str, ema_set: str) -> pd.DataFrame:
     """Only the columns the backtest needs (keeps memory low for ALL symbols)."""
     f = EMA_SETS[ema_set][0]
-    cols = ['open_time', 'open', 'high', 'low', 'close', f'momentum_{ema_set}', f'ema{f}_slope', 'atr']
-    return load(symbol)[cols]
+    cols = ['open_time', 'open', 'high', 'low', 'close', f'momentum_{ema_set}', f'ema{f}_slope', 'atr',
+            'ema200', 'ema48_slope_4h']           # last two: strong-trend filter
+    return load(symbol)[cols].copy()
 
 
 @dataclass
@@ -263,8 +264,10 @@ def _windows_single(sig_roe, exit_idx, starts, size, t, margin):
 
 
 def _run_symbol(symbol, start, end, size, step, leverage, overlap, ema_set, stop_loss, trail_step,
-                take_profit, trail_gap, slope_min, margin, classify, max_bars=MAX_BARS) -> Run | None:
+                take_profit, trail_gap, slope_min, margin, classify, max_bars=MAX_BARS, strong=False) -> Run | None:
     df = _load(symbol, ema_set)
+    signal_col = 'entry'
+    df[signal_col] = entry_signal(df, ema_set, slope_min, strong)   # on all candles: the filter looks 72 candles back
     t_all = df['open_time']
     p0 = 0 if start is None else int(t_all.searchsorted(pd.Timestamp(start, tz='UTC')))
     p1 = len(df) if end is None else int(t_all.searchsorted(pd.Timestamp(end, tz='UTC')))
@@ -273,8 +276,6 @@ def _run_symbol(symbol, start, end, size, step, leverage, overlap, ema_set, stop
         print(f'{symbol}: skipped, period has {N} candles < WINDOW_SIZE {size}')
         return None
     df = df.iloc[p0:].reset_index(drop=True)          # trades may run past the period end
-    signal_col = 'entry'
-    df[signal_col] = entry_signal(df, ema_set, slope_min)   # momentum only (incl. fast EMA slope minimum)
 
     # every signal's own trade; overlap=False only changes which ones are taken
     tr = simulate_trades(df, signal_col=signal_col, atr_col='atr', leverage=leverage, stop_loss=stop_loss,
@@ -343,13 +344,14 @@ def run_backtest(symbols='BTCUSDT', size: int = 30, step: int = 1, start=None, e
                  leverage: float = LEVERAGE, overlap: bool = True, ema_set: str = '13_48_200',
                  stop_loss: float = STOP_LOSS, trail_step: float = TRAIL_STEP, take_profit: float = TAKE_PROFIT,
                  trail_gap=TRAIL_GAP, slope_min: float = SLOPE_MIN, max_bars=MAX_BARS,
-                 margin_usdt: float = 100,
+                 margin_usdt: float = 100, strong: bool = False,
                  classify: bool = True, verbose: bool = True, include_holdout: bool = False) -> Result:
     """symbols: 'BTCUSDT' | 'ALL' (features_1h.SYMBOLS) | ['BTCUSDT', 'ETHUSDT', ...]
        size: candles per window; step: candles between window starts (1 = 1-30, 2-31, ...)
        start / end: period (UTC, end not included; None = first / last candle of the data).
        stop_loss / trail_step / take_profit / trail_gap: ATR multiples (ATR(1h) at the signal candle).
        max_bars: time limit in 1h candles (288 = 12 days).
+       strong: True = only momentum signals in a strong, stretched trend (features_1h.strong_trend).
        classify: also simulate a long and a short from every candle -> precision / recall / f1 of the entry.
        include_holdout: False (default) cuts the period at features.HOLDOUT_START - the last 6 months are the
                         paper's final test and must not be used for tuning. Every call is logged to results/trials.csv."""
@@ -372,7 +374,7 @@ def run_backtest(symbols='BTCUSDT', size: int = 30, step: int = 1, start=None, e
     runs = {}
     for s in symbols:
         run = _run_symbol(s, start, end, size, step, leverage, overlap, ema_set, stop_loss, trail_step,
-                          take_profit, trail_gap, slope_min, margin_usdt, classify, max_bars)
+                          take_profit, trail_gap, slope_min, margin_usdt, classify, max_bars, strong)
         if run is not None:
             runs[s] = run
             if verbose:
@@ -402,7 +404,7 @@ def run_backtest(symbols='BTCUSDT', size: int = 30, step: int = 1, start=None, e
     trial_log.log('backtest', dict(tf='1h', symbols='+'.join(runs), start=start, end=end, size=size, step=step,
                                    leverage=leverage, overlap=overlap, ema_set=ema_set, slope_min=slope_min,
                                    stop_loss=stop_loss, trail_step=trail_step, take_profit=take_profit,
-                                   trail_gap=trail_gap, max_bars=max_bars, include_holdout=include_holdout),
+                                   trail_gap=trail_gap, max_bars=max_bars, include_holdout=include_holdout, strong=strong),
                   {k: summary.at[k, key] for k in pick if k in summary.index})
     return Result(runs, size, step, overlap, margin_usdt, windows, summary)
 

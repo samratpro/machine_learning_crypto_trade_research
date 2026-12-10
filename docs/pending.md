@@ -1,23 +1,45 @@
 # Pending
 
-Last updated: 2026-12-10. Where things stand: [status.md](status.md).
+Last updated: 2026-12-11. Where things stand: [status.md](status.md).
+
+## 2026-12-11: strong-trend rule (no model) + perp data
+
+**Result: a simple rule beats every model. It is now the main candidate.**
+
+- **Rule** (`features_1h.strong_trend`, `STRONG_ONLY = True` in both analysis notebooks): keep a momentum entry only if, in the trade's direction,
+  the last 72 1h candles moved ≥ 10 ATR, the 4h EMA48 slope is ≥ 1.15, and the close is ≥ 8.3 ATR from EMA200.
+  Cut-offs set on dev half 1 (2023-11 → 2025-02-17), checked unchanged on half 2.
+- **Backtest** (all 5 coins, dev): 1,081 trades, **70.1 % win**, +$10.67 / trade (vs 31,189 trades, 51.1 %, +$0.78 for every entry), max drawdown −$1.9k vs −$29k.
+  Half 1: 68.5 %, half 2: 71.8 %. With funding: 69.5 % win, +10.3 % ROE per trade.
+- **Weak spots:** BNB fails in half 1 (39 %), SOL in half 2 (36 %). Only ~240 independent moves. Found after ~5,000 rule variants were tried
+  (146 window / cut-off combos + a cut-off grid for max entries); about 1,000 trades is the most any rule kept at ≥ 70 %. Slippage not included.
+- **Models don't help** (walk-forward test 2024-08 → 2026-05):
+  - LightGBM on all entries: best 20 % picks 58 % win; with only the top 5–20 features (picked inside each fold): 53–59 %
+  - rule + model: the model's top half of the rule's trades wins less (70 %) than its bottom half (78 %); the rule as a feature changes nothing
+  - 14 extra candle features (breadth, trend efficiency, R², weekly range, volume trend): no gain
+- **Perp data added** (Binance USDT-M, data.binance.vision, 2023-11 →): `download_perp.py` → `raw_data/perp/`, `features_perp.py` (14 features: funding,
+  open interest, long / short ratios, taker ratio, basis + `funding_cost` per trade; look-ahead check ok) → `data/ml_1h_13_48_200_3y_perp.parquet`.
+  No gain: candle + perp AUC 0.530 vs 0.536; each feature alone flips between halves. Liquidations: no free history.
+- Analysis scripts were scratch files (not kept); model rows logged in `results/trials.csv`.
 
 ## Decide
 
-- [ ] **Holdout test** of the 1h model (2026-05-20 →, one time only): now, or after the cost checks below?
+- [ ] **Holdout test of the strong-trend rule** (2026-05-20 →, one time only, with funding): the next step. Run it now?
+- [ ] **Holdout test** of the 1h model: dropped for now (the rule beats it)
 - [ ] **Merge** branch `1h-momentum-system` (commit `35cc18c`, pushed 2026-12-08) into `master`?
 
 ## Next steps (1h system)
 
 0. [ ] **Train the 4 models on the 3-year dataset** `data/ml_1h_13_48_200_3y.parquet` (notebook ready, 2026-12-10) and redo the status.md numbers
-1. [ ] **Funding + slippage.** Trades last up to 12 days. Add a funding cost per held hour (Binance or Bybit perp funding history) and a slippage term, then re-check the rule and the picks
+1. [ ] **Funding + slippage.** Funding done 2026-12-11 (`features_perp.funding_cost`, Binance): small, rule 70.1 → 69.5 % win. Slippage still to add
 2. [ ] **Trial correction** over `results/trials.csv`: SPA, PBO, Deflated Sharpe
 3. [ ] **Holdout test** (after 1 and 2, if the user agrees): train on all dev data, score 2026-05-20 → once, report it as it is
 4. [x] **Notebook**: train and analysis notebooks on the 1h data, entry and exits (2026-12-10, status.md "Code in sync")
 5. [ ] Why fold 1 (2020-04 → 2021-06) is weak for the tree models (2017 → dataset; check again on the 3-year one)
 6. [ ] Shorts lose in absolute terms (beat random only): check a long-only version, or a short filter
 7. [ ] (later) Calibrated probability → position size
-8. [ ] (later) Perp data as new features: funding rate, open interest, liquidations. Decide the venue first: Binance USDT-M (longer history) or Bybit (where paper trading will run)
+8. [x] Perp data as new features (2026-12-11, Binance USDT-M): no gain for the model, see top section. Liquidations: no free history
+9. [ ] Strong-trend rule: why BNB (half 1) and SOL (half 2) fail; add funding to the backtest notebook (`sliding.py`)
 
 ## Parked (old 5m system, closed)
 
